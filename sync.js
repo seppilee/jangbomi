@@ -47,7 +47,10 @@
     $('signedOut').hidden=!!user;$('signedIn').hidden=!user;
     $('accountEmail').textContent=user?.email||'';
     $('syncConflict').hidden=!conflict;
-    $('backupButton').hidden=!user||read(BACKUP)?.owner!==user.id;
+    const b=read(BACKUP),canRestore=!!user&&b?.owner===user.id&&valid(b.local)&&!eq(b.local,read(DATA));
+    $('backupButton').hidden=!user||b?.owner!==user.id;
+    $('restoreButton').hidden=!canRestore;$('restoreInfo').hidden=!canRestore;
+    $('restoreInfo').textContent=canRestore?'이전 기기 백업: 장보기 계획 '+(b.local.buyPlan?.length||0)+'개 · 재고 메모 '+(b.local.pantryNotes?.length||0)+'개 · 품목 '+b.local.items.length+'개':'';
     status(note);
   }
   function saveBackup(owner,local,remote,reason){write(BACKUP,{owner,local,remote,reason,date:new Date().toISOString()});}
@@ -161,6 +164,20 @@
   window.exportData=()=>download(read(DATA)||empty(),'jangbomi-data.json');
   window.exportConflict=()=>{if(conflict?.uid===user?.id)download({local:read(DATA),account:conflict.remote},'jangbomi-two-lists.json');};
   window.exportBackup=()=>{const b=read(BACKUP);if(user&&b?.owner===user.id)download(b,'jangbomi-previous-backup.json');};
+  window.restoreBackup=function(){
+    return run(async()=>{
+      const b=read(BACKUP),uid=user?.id;
+      if(!uid||b?.owner!==uid||!valid(b.local))return status('복원할 수 있는 이전 기기 백업이 없어요.');
+      const restored=b.local, current=read(DATA)||empty(),row=await fetchRow(uid);
+      if(!row||!still(uid))return;
+      if(!confirm('기존 백업의 장보기 계획 '+(restored.buyPlan?.length||0)+'개와 재고 메모 '+(restored.pantryNotes?.length||0)+'개를 복원할까요? 현재 계정 목록도 별도 백업합니다.'))return;
+      // Compare-and-swap prevents unnoticed replacement of concurrent changes.
+      write('jangbomi-pre-restore-v3',{owner:uid,local:current,remote:row.data,date:new Date().toISOString()});
+      const done=await commit(uid,row.version,restored,current);
+      if(!done){status('다른 기기에서 목록이 변경됐어요. 다시 확인해 주세요.');return;}
+      conflict=null;ready=true;status('이전 목록 복원 · 동기화됨');paint();
+    });
+  };
   window.signOut=async function(){
     if(!user||!sb)return;
     clearTimeout(timer);await run(()=>sync(true));
@@ -180,5 +197,6 @@
   });
   document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden)run(()=>sync());});
   window.addEventListener('online',()=>{if(user)run(()=>sync());});
+  window.addEventListener('storage',e=>{if(e.key===DATA&&e.newValue){const d=read(DATA);if(valid(d)&&!document.activeElement?.matches('input,textarea,select'))window.replaceState(d);} if(e.key===BACKUP&&user)paint();});
   setInterval(()=>{if(user&&!document.hidden&&!conflict)run(()=>sync());},12000);
 })();
