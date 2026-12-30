@@ -188,6 +188,20 @@
     catch(e){status('로그아웃하지 못했어요. 다시 시도해 주세요.');}
     finally{signingOut=false;}
   };
+  window.addEventListener('storage',e=>{
+    if(e.storageArea&&e.storageArea!==localStorage)return;
+    // A cross-tab logout/clear removes DATA. Do not leave the old list on screen
+    // or let an in-flight sync restore it after the device was cleared.
+    if((e.key===DATA&&e.newValue===null)||e.key===null){
+      if(!valid(read(DATA))){
+        clearTimeout(timer);user=null;ready=false;conflict=null;
+        window.replaceState(empty());status('다른 탭에서 목록이 지워졌어요. 필요하면 다시 로그인해 주세요.');paint();
+      }
+      return;
+    }
+    if(e.key===DATA&&e.newValue){const d=read(DATA);if(valid(d)&&!document.activeElement?.matches('input,textarea,select'))window.replaceState(d);}
+    if(e.key===BACKUP&&user)paint();
+  });
   paint();if(!sb){status('로그인 서버 초기화 실패 · 기기 저장은 계속 사용할 수 있어요.');return;}
   sb.auth.onAuthStateChange((_event,session)=>{
     const before=user?.id;user=session?.user||null;
@@ -197,6 +211,5 @@
   });
   document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden)run(()=>sync());});
   window.addEventListener('online',()=>{if(user)run(()=>sync());});
-  window.addEventListener('storage',e=>{if(e.key===DATA&&e.newValue){const d=read(DATA);if(valid(d)&&!document.activeElement?.matches('input,textarea,select'))window.replaceState(d);} if(e.key===BACKUP&&user)paint();});
   setInterval(()=>{if(user&&!document.hidden&&!conflict)run(()=>sync());},12000);
 })();
